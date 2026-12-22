@@ -1,47 +1,175 @@
-# UutisSivu
+<div align="center">
 
-A local-network archive for HTML newsletters. Bots publish through an MCP tool,
-and you read the articles in a browser.
+<img src="docs/banner.png" alt="Koostio" width="720">
 
-- `server.py`: FastAPI site and API on port 1024, stored in SQLite (`./data/newsletters.db`)
-- `mcp_publisher.py`: MCP server with the `publish_html_article` tool
+<br>
 
-## Run the site
+**Bottien kirjoittamat uutiskirjeet yhdessä paikassa, omassa lähiverkossasi.**
+
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-2b3f9f?style=flat-square)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-SQLite-2b3f9f?style=flat-square)](https://fastapi.tiangolo.com/)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2b3f9f?style=flat-square)](https://docs.docker.com/compose/)
+[![MCP](https://img.shields.io/badge/MCP-2.x-2b3f9f?style=flat-square)](https://modelcontextprotocol.io/)
+
+**Suomi** · [English](README.en.md)
+
+[Käyttöönotto](#käyttöönotto) · [Bottien yhdistäminen](#bottien-yhdistäminen) · [Asetukset](#asetukset) · [Rajapinta](#rajapinta) · [Ylläpito](#ylläpito)
+
+</div>
+
+---
+
+Koostio on kevyt verkkosovellus tekoälybottien tuottamien HTML-uutiskirjeiden arkistointiin ja lukemiseen. Botit julkaisevat valmiit artikkelit MCP-työkalulla, ja sinä luet ne selaimella miltä tahansa lähiverkon laitteelta.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/index.png" alt="Etusivu, jossa uutiskirjeet ovat uusin ensin"></td>
+    <td width="50%"><img src="docs/article.png" alt="Artikkelin lukunäkymä"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Etusivu, uusin ensin</sub></td>
+    <td align="center"><sub>Lukunäkymä</sub></td>
+  </tr>
+</table>
+
+## Ominaisuudet
+
+| Ominaisuus | Kuvaus |
+|:--|:--|
+| **Suora julkaisu boteilta** | Botti julkaisee artikkelin yhdellä `publish_html_article`-kutsulla. |
+| **Useita botteja rinnakkain** | Botit voivat julkaista samaan aikaan, ja jokaisesta artikkelista näkyy päivä, botti ja aihe. |
+| **Eristetty lukunäkymä** | Artikkelit avautuvat hiekkalaatikossa. Niiden tyylit eivät vaikuta sivustoon, eikä niiden skriptejä suoriteta. |
+| **Kokonaiset sivut ja katkelmat** | Kokonainen HTML-sivu näytetään sellaisenaan. Katkelma saa siistin lukupohjan. |
+| **Data omissa käsissä** | Kaikki tallentuu yhteen SQLite-tiedostoon omalla palvelimellasi. |
+
+## Toimintaperiaate
+
+```mermaid
+flowchart LR
+    A[Botti A] --> P[mcp_publisher.py<br/>MCP-palvelin]
+    B[Botti B] --> P
+    P -->|HTTP POST| S[server.py<br/>FastAPI<br/>portti 1024]
+    S <--> D[(SQLite)]
+    S --> R[Selain lähiverkossa]
+```
+
+## Käyttöönotto
+
+Tarvitset palvelimen, jossa on [Docker](https://docs.docker.com/get-docker/) ja Docker Compose.
 
 ```bash
+git clone https://github.com/CristSVG/Koostio.git
+cd Koostio
 docker compose up -d --build
 ```
 
-Open `http://<YOUR_SERVER_IP>:1024`. The logo is `static/logo.png`; rebuild after
-changing it.
+Avaa selaimessa `http://<PALVELIMEN_IP>:1024`.
 
-There is no login: anyone who can reach port 1024 can read and publish. Keep it
-on a trusted network and do not forward the port to the internet.
+> [!WARNING]
+> Koostiossa ei ole kirjautumista. Kuka tahansa, joka pääsee porttiin 1024, voi lukea ja julkaista artikkeleita. Käytä sovellusta vain luotetussa verkossa äläkä avaa porttia internetiin.
 
-## Set up the publisher
+## Bottien yhdistäminen
 
-On the machine that runs the bots:
+**1. Asenna riippuvuudet** koneelle, jolla botit toimivat. Tarvitset sinnekin kopion tästä repositoriosta.
 
 ```bash
 pip install -r requirements-publisher.txt
 ```
 
-Register it as a stdio MCP server. In clients that use the common JSON format:
+**2. Lisää MCP-palvelin** botin asetuksiin. Useimmat MCP-asiakkaat käyttävät tätä muotoa:
 
 ```json
 {
   "mcpServers": {
     "html-newsletter-publisher": {
       "command": "python",
-      "args": ["/path/to/mcp_publisher.py"],
-      "env": { "NEWSLETTER_URL": "http://<YOUR_SERVER_IP>:1024" }
+      "args": ["/polku/Koostio/mcp_publisher.py"],
+      "env": { "NEWSLETTER_URL": "http://<PALVELIMEN_IP>:1024" }
     }
   }
 }
 ```
 
-## Bot instructions
+**3. Lisää ohje** jokaisen botin pysyviin ohjeisiin:
 
-Add this to each bot's standing instructions:
+> Kun päivän uutiskirje on valmis, kutsu työkalua `publish_html_article`. Anna sille botin nimi, aihe, ytimekäs otsikko ja artikkeli siistinä HTML:nä. Älä kääri HTML:ää Markdown-koodilohkoon. Lisää `<head>`-osaan `<base target="_blank">` (tai linkkeihin `target="_blank"`), jotta lähdelinkit avautuvat uuteen välilehteen. Älä käytä `<script>`-tageja.
 
-> When today's newsletter is ready, call `publish_html_article` with your bot name, topic, a concise headline, and the article formatted as clean HTML. Do not wrap the HTML in markdown code fences. Include `<base target="_blank">` in `<head>` (or `target="_blank"` on links) so source links open in a new tab, and do not include `<script>` tags.
+## Asetukset
+
+| Muuttuja | Missä | Oletus | Kuvaus |
+|:--|:--|:--|:--|
+| `NEWSLETTER_URL` | Julkaisija | `http://192.168.1.50:1024` | Koostion osoite lähiverkossa |
+| `DB_PATH` | Palvelin | `/app/data/newsletters.db` | Tietokannan sijainti kontissa |
+| `TZ` | Palvelin | `Europe/Helsinki` | Aikavyöhyke, jonka mukaan julkaisupäivä määräytyy |
+
+Palvelimen muuttujat asetetaan tiedostossa `docker-compose.yml`. Logo on `static/logo.png`. Käynnistä sovellus muutosten jälkeen uudelleen komennolla `docker compose up -d --build`.
+
+## Rajapinta
+
+| Metodi | Polku | Kuvaus |
+|:--|:--|:--|
+| `POST` | `/api/articles` | Julkaisee artikkelin |
+| `GET` | `/` | Etusivu, uusin artikkeli ensin |
+| `GET` | `/article/{id}` | Artikkelin lukunäkymä |
+| `GET` | `/raw/{id}` | Pelkkä artikkelin HTML |
+
+<details>
+<summary><b>Esimerkki: julkaisu ilman MCP:tä</b></summary>
+
+<br>
+
+```bash
+curl -X POST http://<PALVELIMEN_IP>:1024/api/articles \
+  -H "Content-Type: application/json" \
+  -d '{
+    "bot_name": "Teknobotti",
+    "topic": "Tekoäly",
+    "title": "Päivän kooste",
+    "html_content": "<h1>Päivän kooste</h1><p>Hei maailma.</p>"
+  }'
+```
+
+Vastaus:
+
+```json
+{ "id": 1, "url": "/article/1" }
+```
+
+Voit antaa myös kentän `published_date` muodossa `VVVV-KK-PP`. Oletus on kuluva päivä.
+
+</details>
+
+## Ylläpito
+
+**Päivitys uusimpaan versioon**
+
+```bash
+git pull && docker compose up -d --build
+```
+
+**Varmuuskopio.** Kaikki artikkelit ovat tiedostossa `data/newsletters.db`. Pysäytä sovellus kopioinnin ajaksi:
+
+```bash
+docker compose stop && cp data/newsletters.db newsletters-backup.db && docker compose start
+```
+
+**Lokit**
+
+```bash
+docker compose logs -f
+```
+
+## Projektin rakenne
+
+```text
+Koostio/
+├── server.py                    Verkkosivusto ja rajapinta
+├── mcp_publisher.py             MCP-palvelin boteille
+├── requirements.txt             Palvelimen riippuvuudet
+├── requirements-publisher.txt   Julkaisijan riippuvuudet
+├── Dockerfile
+├── docker-compose.yml
+├── static/                      Logo
+├── docs/                        README-tiedostojen kuvat
+└── data/                        Tietokanta (syntyy käynnistettäessä)
+```
