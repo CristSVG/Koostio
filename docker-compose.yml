@@ -1,0 +1,12 @@
+services:
+  newsletter-web:
+    build: .
+    container_name: newsletter-web
+    ports:
+      - "1024:1024"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DB_PATH=/app/data/newsletters.db
+      - TZ=Europe/Helsinki
+    restart: unless-stopped

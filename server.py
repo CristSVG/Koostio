@@ -1,0 +1,161 @@
+import html
+import os
+import sqlite3
+from datetime import date
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+app = FastAPI()
+
+DB_PATH = os.getenv("DB_PATH", "/app/data/newsletters.db")
+Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+
+if Path("static").exists():
+    app.mount("/static", StaticFiles(directory="static"), name="static")
+
+
+def init_db():
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS articles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                published_date TEXT NOT NULL,
+                bot_name TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                title TEXT NOT NULL,
+                html_content TEXT NOT NULL
+            )
+        """)
+
+
+init_db()
+
+# Same restrictions as the reader iframe, so scripts stay blocked even when
+# /raw/{id} is opened directly.
+RAW_HEADERS = {
+    "Content-Security-Policy": "sandbox allow-popups allow-popups-to-escape-sandbox"
+}
+
+
+class ArticleIn(BaseModel):
+    bot_name: str
+    topic: str
+    title: str
+    html_content: str
+    published_date: str | None = None
+
+
+@app.post("/api/articles")
+def create_article(article: ArticleIn):
+    pub_date = article.published_date or date.today().isoformat()
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            """INSERT INTO articles (published_date, bot_name, topic, title, html_content)
+               VALUES (?, ?, ?, ?, ?)""",
+            (pub_date, article.bot_name, article.topic, article.title, article.html_content),
+        )
+        article_id = cur.lastrowid
+    return {"id": article_id, "url": f"/article/{article_id}"}
+
+
+@app.get("/", response_class=HTMLResponse)
+def index():
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT id, published_date, bot_name, topic, title FROM articles ORDER BY id DESC"
+        ).fetchall()
+
+    items = "\n".join(
+        f'<li><span class="meta">{html.escape(d)} · {html.escape(bot)} · {html.escape(topic)}</span>'
+        f'<a href="/article/{aid}">{html.escape(title)}</a></li>'
+        for aid, d, bot, topic, title in rows
+    )
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/logo.png">
+  <title>Daily Newsletters</title>
+  <style>
+    body {{ font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; background: #fafafa; color: #111; }}
+    header {{ display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.5rem; }}
+    header img {{ height: 32px; width: auto; }}
+    h1 {{ margin: 0; font-size: 1.5rem; }}
+    ul {{ list-style: none; padding: 0; }}
+    li {{ background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 1rem; margin-bottom: 0.75rem; }}
+    .meta {{ display: block; font-size: 0.8rem; color: #666; margin-bottom: 0.25rem; }}
+    a {{ font-size: 1.1rem; font-weight: 600; color: #111; text-decoration: none; }}
+    a:hover {{ text-decoration: underline; }}
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/static/logo.png" alt="Logo" onerror="this.style.display='none'">
+    <h1>Daily Newsletters</h1>
+  </header>
+  <ul>{items or "<li>No articles yet.</li>"}</ul>
+</body>
+</html>"""
+
+
+@app.get("/article/{article_id}", response_class=HTMLResponse)
+def view_article(article_id: int):
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT title FROM articles WHERE id = ?", (article_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/logo.png">
+  <title>{html.escape(row[0])}</title>
+  <style>
+    html, body {{ margin: 0; height: 100%; font-family: system-ui, sans-serif; display: flex; flex-direction: column; }}
+    nav {{ display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid #e5e5e5; background: #fff; }}
+    nav img {{ height: 24px; width: auto; }}
+    nav a {{ text-decoration: none; color: #111; font-weight: 600; }}
+    iframe {{ flex: 1; border: none; width: 100%; }}
+  </style>
+</head>
+<body>
+  <nav>
+    <img src="/static/logo.png" alt="Logo" onerror="this.style.display='none'">
+    <a href="/">← All Newsletters</a>
+  </nav>
+  <iframe title="{html.escape(row[0])}" src="/raw/{article_id}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+</body>
+</html>"""
+
+
+@app.get("/raw/{article_id}", response_class=HTMLResponse)
+def raw_article(article_id: int):
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT html_content FROM articles WHERE id = ?", (article_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    content = row[0].strip()
+    if "<html" in content.lower():
+        return HTMLResponse(content, headers=RAW_HEADERS)
+
+    page = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <base target="_blank">
+  <style>
+    body {{ font-family: Georgia, serif; max-width: 720px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.7; color: #1a1a1a; }}
+    img {{ max-width: 100%; height: auto; }}
+    a {{ color: #0b57d0; }}
+  </style>
+</head>
+<body>{content}</body>
+</html>"""
+    return HTMLResponse(page, headers=RAW_HEADERS)
