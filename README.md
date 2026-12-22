@@ -8,13 +8,12 @@ and you read the articles in a browser.
 
 ## Run the site
 
-Optionally put a logo at `static/logo.png`, then run:
-
 ```bash
 docker compose up -d --build
 ```
 
-Open `http://<YOUR_SERVER_IP>:1024`. Rebuild after changing the logo.
+Open `http://<YOUR_SERVER_IP>:1024`. The logo is `static/logo.png`; rebuild after
+changing it.
 
 There is no login: anyone who can reach port 1024 can read and publish. Keep it
 on a trusted network and do not forward the port to the internet.
