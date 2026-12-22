@@ -76,7 +76,7 @@ MCP-palvelin toimii samassa kontissa kuin sivusto, joten bottien koneelle ei tar
 ```json
 {
   "mcpServers": {
-    "newsletter-publisher": {
+    "Koostio": {
       "type": "http",
       "url": "http://<PALVELIMEN_IP>:1024/bot/mcp"
     }

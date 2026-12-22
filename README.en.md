@@ -76,7 +76,7 @@ The MCP server runs in the same container as the site, so there is nothing to in
 ```json
 {
   "mcpServers": {
-    "newsletter-publisher": {
+    "Koostio": {
       "type": "http",
       "url": "http://<SERVER_IP>:1024/bot/mcp"
     }
