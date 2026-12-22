@@ -1,9 +1,12 @@
 import html
 import os
+import re
 import sqlite3
 from datetime import date
+from itertools import groupby
 from pathlib import Path
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from typing import Literal
+from fastapi import Cookie, Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastmcp import FastMCP
@@ -194,99 +197,162 @@ def format_date(value: str) -> str:
     return f"{d.day}.{d.month}.{d.year}"
 
 
+Theme = Literal["light", "dark"]
+
+
+def read_theme(theme: str | None = Cookie(None)) -> Theme | None:
+    """The theme the reader picked with the button, or None to follow the device."""
+    return theme if theme in ("light", "dark") else None
+
+
+def theme_attribute(theme: Theme | None) -> str:
+    return f' data-theme="{theme}"' if theme else ""
+
+
+def static_url(name: str) -> str:
+    """Add the file's timestamp, so browsers fetch it again after an update."""
+    path = Path("static") / name
+    version = int(path.stat().st_mtime) if path.exists() else 0
+    return f"/static/{name}?v={version}"
+
+
+LOGO = """<img class="logo when-light" src="/static/logo.png" alt="" onerror="this.remove()">
+    <img class="logo when-dark" src="/static/logo-dark.png" alt="" onerror="this.remove()">"""
+
+# Shown by theme.js, because it does nothing without JavaScript.
+THEME_TOGGLE = """<button class="theme-toggle" type="button" hidden>
+      <svg class="when-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/></svg>
+      <svg class="when-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>"""
+
+
+def render_page(title: str, body: str, theme: Theme | None) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="fi"{theme_attribute(theme)}>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/static/logo.png">
+  <link rel="stylesheet" href="{static_url("style.css")}">
+  <script src="{static_url("theme.js")}" defer></script>
+  <title>{html.escape(title)}</title>
+</head>
+{body}
+</html>"""
+
+
+def render_lead(row: tuple) -> str:
+    article_id, published, bot, topic, title = row
+    return f"""<a class="lead" href="/article/{article_id}">
+      <h2>{html.escape(title)}</h2>
+      <p><span class="topic">{html.escape(topic)}</span> <span>{html.escape(bot)}</span> <span>{html.escape(format_date(published))}</span></p>
+    </a>"""
+
+
+def render_day(published: str, rows: list[tuple]) -> str:
+    items = "\n".join(
+        f"""<li><a href="/article/{article_id}">
+          <h3>{html.escape(title)}</h3>
+          <p><span class="topic">{html.escape(topic)}</span> <span>{html.escape(bot)}</span></p>
+        </a></li>"""
+        for article_id, _, bot, topic, title in rows
+    )
+    return f"""<section class="day">
+      <h2>{html.escape(format_date(published))}</h2>
+      <ul>{items}</ul>
+    </section>"""
+
+
 @app.get("/", response_class=HTMLResponse)
-def index():
+def index(theme: Theme | None = Depends(read_theme)):
     with sqlite3.connect(DB_PATH) as conn:
         rows = conn.execute(
             "SELECT id, published_date, bot_name, topic, title FROM articles ORDER BY id DESC"
         ).fetchall()
 
-    items = "\n".join(
-        f'<li><span class="meta">{html.escape(format_date(d))} · {html.escape(bot)} · {html.escape(topic)}</span>'
-        f'<a href="/article/{aid}">{html.escape(title)}</a></li>'
-        for aid, d, bot, topic, title in rows
-    )
-    return f"""<!DOCTYPE html>
-<html lang="fi">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="/static/logo.png">
-  <title>Koostio</title>
-  <style>
-    body {{ font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; background: #fafafa; color: #111; }}
-    header {{ display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1.5rem; }}
-    header img {{ height: 32px; width: auto; }}
-    h1 {{ margin: 0; font-size: 1.5rem; }}
-    ul {{ list-style: none; padding: 0; }}
-    li {{ background: #fff; border: 1px solid #e5e5e5; border-radius: 8px; padding: 1rem; margin-bottom: 0.75rem; }}
-    .meta {{ display: block; font-size: 0.8rem; color: #666; margin-bottom: 0.25rem; }}
-    a {{ font-size: 1.1rem; font-weight: 600; color: #111; text-decoration: none; }}
-    a:hover {{ text-decoration: underline; }}
-  </style>
-</head>
-<body>
-  <header>
-    <img src="/static/logo.png" alt="Logo" onerror="this.style.display='none'">
+    if rows:
+        days = groupby(rows[1:], key=lambda row: row[1])
+        articles = "\n".join(
+            [render_lead(rows[0]), *(render_day(published, list(day)) for published, day in days)]
+        )
+    else:
+        articles = '<p class="empty">Ei vielä artikkeleita.</p>'
+
+    body = f"""<body class="page">
+  <header class="masthead">
+    {LOGO}
     <h1>Koostio</h1>
+    {THEME_TOGGLE}
   </header>
-  <ul>{items or "<li>Ei vielä artikkeleita.</li>"}</ul>
-</body>
-</html>"""
+  <main>
+    {articles}
+  </main>
+</body>"""
+    return render_page("Koostio", body, theme)
+
+
+def is_full_page(content: str) -> bool:
+    return "<html" in content.lower()
+
+
+# A fragment with colours of its own was written for a white page, so a dark
+# background could make its text unreadable.
+OWN_COLOURS = re.compile(r"(?:color|background)\s*[:=]|<style|<svg", re.IGNORECASE)
+
+
+def has_dark_mode(content: str) -> bool:
+    return not is_full_page(content) and not OWN_COLOURS.search(content)
 
 
 @app.get("/article/{article_id}", response_class=HTMLResponse)
-def view_article(article_id: int):
+def view_article(article_id: int, theme: Theme | None = Depends(read_theme)):
     with sqlite3.connect(DB_PATH) as conn:
-        row = conn.execute("SELECT title FROM articles WHERE id = ?", (article_id,)).fetchone()
+        row = conn.execute(
+            "SELECT title, html_content FROM articles WHERE id = ?", (article_id,)
+        ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Artikkelia ei löytynyt")
 
-    return f"""<!DOCTYPE html>
-<html lang="fi">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="/static/logo.png">
-  <title>{html.escape(row[0])} · Koostio</title>
-  <style>
-    html, body {{ margin: 0; height: 100%; font-family: system-ui, sans-serif; display: flex; flex-direction: column; }}
-    nav {{ display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid #e5e5e5; background: #fff; }}
-    nav img {{ height: 24px; width: auto; }}
-    nav a {{ text-decoration: none; color: #111; font-weight: 600; }}
-    iframe {{ flex: 1; border: none; width: 100%; }}
-  </style>
-</head>
-<body>
+    title, content = row
+    themed = " data-themed" if has_dark_mode(content) else ""
+    query = f"?theme={theme}" if themed and theme else ""
+    body = f"""<body class="reader">
   <nav>
-    <img src="/static/logo.png" alt="Logo" onerror="this.style.display='none'">
-    <a href="/">← Kaikki uutiskirjeet</a>
+    <a href="/">
+    {LOGO}
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+    Kaikki uutiskirjeet</a>
+    {THEME_TOGGLE}
   </nav>
-  <iframe title="{html.escape(row[0])}" src="/raw/{article_id}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
-</body>
-</html>"""
+  <iframe{themed} title="{html.escape(title)}" src="/raw/{article_id}{query}" sandbox="allow-popups allow-popups-to-escape-sandbox"></iframe>
+</body>"""
+    return render_page(f"{title} · Koostio", body, theme)
 
 
 @app.get("/raw/{article_id}", response_class=HTMLResponse)
-def raw_article(article_id: int):
+def raw_article(article_id: int, theme: Theme | None = None):
     with sqlite3.connect(DB_PATH) as conn:
         row = conn.execute("SELECT html_content FROM articles WHERE id = ?", (article_id,)).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Artikkelia ei löytynyt")
 
     content = row[0].strip()
-    if "<html" in content.lower():
+    if is_full_page(content):
         return HTMLResponse(content, headers=RAW_HEADERS)
 
+    scheme = (theme or "light dark") if has_dark_mode(content) else "light"
     page = f"""<!DOCTYPE html>
-<html>
+<html lang="fi">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <base target="_blank">
   <style>
-    body {{ font-family: Georgia, serif; max-width: 720px; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.7; color: #1a1a1a; }}
+    :root {{ color-scheme: {scheme}; background: light-dark(#fff, #0c142a); color: light-dark(#0c142a, #e8ecfb); }}
+    body {{ font-family: Georgia, serif; font-size: 1.125rem; max-width: 42rem; margin: 2.5rem auto; padding: 0 1.25rem; line-height: 1.7; overflow-wrap: break-word; }}
+    h1, h2, h3 {{ line-height: 1.25; text-wrap: balance; }}
     img {{ max-width: 100%; height: auto; }}
-    a {{ color: #0b57d0; }}
+    a {{ color: light-dark(#2b409f, #a9b8ff); }}
   </style>
 </head>
 <body>{content}</body>

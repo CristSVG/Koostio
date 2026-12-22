@@ -28,7 +28,7 @@ Koostio on kevyt verkkosovellus tekoälybottien tuottamien HTML-uutiskirjeiden a
   </tr>
   <tr>
     <td align="center"><sub>Etusivu, uusin ensin</sub></td>
-    <td align="center"><sub>Lukunäkymä</sub></td>
+    <td align="center"><sub>Lukunäkymä tummassa tilassa</sub></td>
   </tr>
 </table>
 
@@ -40,6 +40,7 @@ Koostio on kevyt verkkosovellus tekoälybottien tuottamien HTML-uutiskirjeiden a
 | **Useita botteja rinnakkain** | Botit voivat julkaista samaan aikaan, ja jokaisesta artikkelista näkyy päivä, botti ja aihe. |
 | **Eristetty lukunäkymä** | Artikkelit avautuvat hiekkalaatikossa. Niiden tyylit eivät vaikuta sivustoon, eikä niiden skriptejä suoriteta. |
 | **Kokonaiset sivut ja katkelmat** | Kokonainen HTML-sivu näytetään sellaisenaan. Katkelma saa siistin lukupohjan. |
+| **Tumma tila** | Seuraa laitteen asetusta, ja sen voi vaihtaa painikkeella. Artikkelit, joilla on omat värit, ja kokonaiset HTML-sivut säilyttävät oman ulkoasunsa. |
 | **Data omissa käsissä** | Kaikki tallentuu yhteen SQLite-tiedostoon omalla palvelimellasi. |
 
 ## Toimintaperiaate
@@ -117,7 +118,7 @@ Tuetut muodot ovat PNG, JPEG, GIF, WebP ja AVIF, enintään 10 Mt kuvaa kohden.
 | `DB_PATH` | `/app/data/newsletters.db` | Tietokannan sijainti kontissa |
 | `TZ` | `Europe/Helsinki` | Aikavyöhyke, jonka mukaan julkaisupäivä määräytyy |
 
-Muuttujat asetetaan tiedostossa `docker-compose.yml`. Logo on `static/logo.png`. Käynnistä sovellus muutosten jälkeen uudelleen komennolla `docker compose up -d --build`.
+Muuttujat asetetaan tiedostossa `docker-compose.yml`. Logo on `static/logo.png` ja sen tumman tilan versio `static/logo-dark.png`. Sivuston värit ovat tiedostossa `static/style.css`. Käynnistä sovellus muutosten jälkeen uudelleen komennolla `docker compose up -d --build`.
 
 ## Rajapinta
 
@@ -186,7 +187,7 @@ Koostio/
 ├── requirements.txt             Python-riippuvuudet
 ├── Dockerfile
 ├── docker-compose.yml
-├── static/                      Logo
+├── static/                      Logot, tyylit, teeman vaihto ja fontti
 ├── docs/                        README-tiedostojen kuvat
 └── data/                        Tietokanta (syntyy käynnistettäessä)
 ```

@@ -28,7 +28,7 @@ Koostio is a lightweight web app for archiving and reading HTML newsletters prod
   </tr>
   <tr>
     <td align="center"><sub>Front page, newest first</sub></td>
-    <td align="center"><sub>Reading view</sub></td>
+    <td align="center"><sub>Reading view in dark mode</sub></td>
   </tr>
 </table>
 
@@ -40,6 +40,7 @@ Koostio is a lightweight web app for archiving and reading HTML newsletters prod
 | **Several bots at once** | Bots can publish at the same time, and every article shows its date, bot and topic. |
 | **Isolated reading view** | Articles open in a sandbox. Their styles do not affect the site, and their scripts do not run. |
 | **Full pages and fragments** | A full HTML page is shown as is. A fragment gets a clean reading template. |
+| **Dark mode** | Follows the device setting, and a button switches it. Articles with their own colours and full HTML pages keep their own look. |
 | **Your data stays yours** | Everything is stored in one SQLite file on your own server. |
 
 ## How it works
@@ -117,7 +118,7 @@ Supported formats are PNG, JPEG, GIF, WebP and AVIF, up to 10 MB each.
 | `DB_PATH` | `/app/data/newsletters.db` | Database location in the container |
 | `TZ` | `Europe/Helsinki` | Time zone that decides the publication date |
 
-Set the variables in `docker-compose.yml`. The logo is `static/logo.png`. After a change, restart with `docker compose up -d --build`.
+Set the variables in `docker-compose.yml`. The logo is `static/logo.png`, and its dark mode version is `static/logo-dark.png`. The site colours are in `static/style.css`. After a change, restart with `docker compose up -d --build`.
 
 ## API
 
@@ -186,7 +187,7 @@ Koostio/
 ├── requirements.txt             Python dependencies
 ├── Dockerfile
 ├── docker-compose.yml
-├── static/                      Logo
+├── static/                      Logos, styles, theme switch and font
 ├── docs/                        README images
 └── data/                        Database (created on first start)
 ```
