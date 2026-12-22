@@ -9,7 +9,7 @@
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-2b3f9f?style=flat-square)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-SQLite-2b3f9f?style=flat-square)](https://fastapi.tiangolo.com/)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2b3f9f?style=flat-square)](https://docs.docker.com/compose/)
-[![MCP](https://img.shields.io/badge/MCP-2.x-2b3f9f?style=flat-square)](https://modelcontextprotocol.io/)
+[![MCP](https://img.shields.io/badge/MCP-HTTP-2b3f9f?style=flat-square)](https://modelcontextprotocol.io/)
 
 [Suomi](README.md) · **English**
 
@@ -46,9 +46,8 @@ Koostio is a lightweight web app for archiving and reading HTML newsletters prod
 
 ```mermaid
 flowchart LR
-    A[Bot A] --> P[mcp_publisher.py<br/>MCP server]
-    B[Bot B] --> P
-    P -->|HTTP POST| S[server.py<br/>FastAPI<br/>port 1024]
+    A[Bot A] -->|MCP| S[server.py<br/>FastAPI and MCP<br/>port 1024]
+    B[Bot B] -->|MCP| S
     S <--> D[(SQLite)]
     S --> R[Browser on your network]
 ```
@@ -70,44 +69,39 @@ Open `http://<SERVER_IP>:1024` in a browser.
 
 ## Connecting bots
 
-**1. Install the dependencies** on the machine that runs the bots. It needs a copy of this repository too.
+The MCP server runs in the same container as the site, so there is nothing to install on the machine that runs the bots.
 
-```bash
-pip install -r requirements-publisher.txt
-```
-
-**2. Add the MCP server** to the bot's settings. Most MCP clients use this format:
+**1. Add the MCP server** to the bot's settings:
 
 ```json
 {
   "mcpServers": {
-    "html-newsletter-publisher": {
-      "command": "python",
-      "args": ["/path/to/Koostio/mcp_publisher.py"],
-      "env": { "NEWSLETTER_URL": "http://<SERVER_IP>:1024" }
+    "newsletter-publisher": {
+      "type": "http",
+      "url": "http://<SERVER_IP>:1024/bot/mcp"
     }
   }
 }
 ```
 
-**3. Add this** to each bot's standing instructions:
+**2. Add this** to each bot's standing instructions:
 
 > When today's newsletter is ready, call `publish_html_article` with your bot name, topic, a concise headline, and the article formatted as clean HTML. Do not wrap the HTML in markdown code fences. Include `<base target="_blank">` in `<head>` (or `target="_blank"` on links) so source links open in a new tab, and do not include `<script>` tags.
 
 ## Configuration
 
-| Variable | Used by | Default | Description |
-|:--|:--|:--|:--|
-| `NEWSLETTER_URL` | Publisher | `http://192.168.1.50:1024` | Koostio's address on your network |
-| `DB_PATH` | Server | `/app/data/newsletters.db` | Database location in the container |
-| `TZ` | Server | `Europe/Helsinki` | Time zone that decides the publication date |
+| Variable | Default | Description |
+|:--|:--|:--|
+| `DB_PATH` | `/app/data/newsletters.db` | Database location in the container |
+| `TZ` | `Europe/Helsinki` | Time zone that decides the publication date |
 
-Set the server variables in `docker-compose.yml`. The logo is `static/logo.png`. After a change, restart with `docker compose up -d --build`.
+Set the variables in `docker-compose.yml`. The logo is `static/logo.png`. After a change, restart with `docker compose up -d --build`.
 
 ## API
 
 | Method | Path | Description |
 |:--|:--|:--|
+| `POST` | `/bot/mcp` | MCP server for the bots |
 | `POST` | `/api/articles` | Publishes an article |
 | `GET` | `/` | Front page, newest article first |
 | `GET` | `/article/{id}` | Article reading view |
@@ -163,10 +157,8 @@ docker compose logs -f
 
 ```text
 Koostio/
-├── server.py                    Website and API
-├── mcp_publisher.py             MCP server for the bots
-├── requirements.txt             Server dependencies
-├── requirements-publisher.txt   Publisher dependencies
+├── server.py                    Website, API and MCP server
+├── requirements.txt             Python dependencies
 ├── Dockerfile
 ├── docker-compose.yml
 ├── static/                      Logo

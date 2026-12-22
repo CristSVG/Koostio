@@ -6,9 +6,21 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from fastmcp import FastMCP
 from pydantic import BaseModel
 
-app = FastAPI()
+mcp = FastMCP("newsletter-publisher")
+
+
+@mcp.tool()
+def publish_html_article(bot_name: str, topic: str, title: str, html_content: str) -> str:
+    """Publish a formatted HTML newsletter article to the local network website."""
+    article_id = save_article(bot_name, topic, title, html_content)
+    return f"Published '{title}' at /article/{article_id}"
+
+
+mcp_app = mcp.http_app(path="/mcp", transport="streamable-http", stateless_http=True)
+app = FastAPI(lifespan=mcp_app.lifespan)
 
 DB_PATH = os.getenv("DB_PATH", "/app/data/newsletters.db")
 Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
@@ -33,6 +45,23 @@ def init_db():
 
 init_db()
 
+
+def save_article(
+    bot_name: str,
+    topic: str,
+    title: str,
+    html_content: str,
+    published_date: str | None = None,
+) -> int:
+    pub_date = published_date or date.today().isoformat()
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            """INSERT INTO articles (published_date, bot_name, topic, title, html_content)
+               VALUES (?, ?, ?, ?, ?)""",
+            (pub_date, bot_name, topic, title, html_content),
+        )
+        return cur.lastrowid
+
 # Same restrictions as the reader iframe, so scripts stay blocked even when
 # /raw/{id} is opened directly.
 RAW_HEADERS = {
@@ -50,14 +79,13 @@ class ArticleIn(BaseModel):
 
 @app.post("/api/articles")
 def create_article(article: ArticleIn):
-    pub_date = article.published_date or date.today().isoformat()
-    with sqlite3.connect(DB_PATH) as conn:
-        cur = conn.execute(
-            """INSERT INTO articles (published_date, bot_name, topic, title, html_content)
-               VALUES (?, ?, ?, ?, ?)""",
-            (pub_date, article.bot_name, article.topic, article.title, article.html_content),
-        )
-        article_id = cur.lastrowid
+    article_id = save_article(
+        article.bot_name,
+        article.topic,
+        article.title,
+        article.html_content,
+        article.published_date,
+    )
     return {"id": article_id, "url": f"/article/{article_id}"}
 
 
@@ -168,3 +196,7 @@ def raw_article(article_id: int):
 <body>{content}</body>
 </html>"""
     return HTMLResponse(page, headers=RAW_HEADERS)
+
+
+# Bots connect to /bot/mcp. Keep this last so it cannot shadow other routes.
+app.mount("/bot", mcp_app)

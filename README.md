@@ -9,7 +9,7 @@
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-2b3f9f?style=flat-square)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-SQLite-2b3f9f?style=flat-square)](https://fastapi.tiangolo.com/)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-2b3f9f?style=flat-square)](https://docs.docker.com/compose/)
-[![MCP](https://img.shields.io/badge/MCP-2.x-2b3f9f?style=flat-square)](https://modelcontextprotocol.io/)
+[![MCP](https://img.shields.io/badge/MCP-HTTP-2b3f9f?style=flat-square)](https://modelcontextprotocol.io/)
 
 **Suomi** · [English](README.en.md)
 
@@ -46,9 +46,8 @@ Koostio on kevyt verkkosovellus tekoälybottien tuottamien HTML-uutiskirjeiden a
 
 ```mermaid
 flowchart LR
-    A[Botti A] --> P[mcp_publisher.py<br/>MCP-palvelin]
-    B[Botti B] --> P
-    P -->|HTTP POST| S[server.py<br/>FastAPI<br/>portti 1024]
+    A[Botti A] -->|MCP| S[server.py<br/>FastAPI ja MCP<br/>portti 1024]
+    B[Botti B] -->|MCP| S
     S <--> D[(SQLite)]
     S --> R[Selain lähiverkossa]
 ```
@@ -70,44 +69,39 @@ Avaa selaimessa `http://<PALVELIMEN_IP>:1024`.
 
 ## Bottien yhdistäminen
 
-**1. Asenna riippuvuudet** koneelle, jolla botit toimivat. Tarvitset sinnekin kopion tästä repositoriosta.
+MCP-palvelin toimii samassa kontissa kuin sivusto, joten bottien koneelle ei tarvitse asentaa mitään.
 
-```bash
-pip install -r requirements-publisher.txt
-```
-
-**2. Lisää MCP-palvelin** botin asetuksiin. Useimmat MCP-asiakkaat käyttävät tätä muotoa:
+**1. Lisää MCP-palvelin** botin asetuksiin:
 
 ```json
 {
   "mcpServers": {
-    "html-newsletter-publisher": {
-      "command": "python",
-      "args": ["/polku/Koostio/mcp_publisher.py"],
-      "env": { "NEWSLETTER_URL": "http://<PALVELIMEN_IP>:1024" }
+    "newsletter-publisher": {
+      "type": "http",
+      "url": "http://<PALVELIMEN_IP>:1024/bot/mcp"
     }
   }
 }
 ```
 
-**3. Lisää ohje** jokaisen botin pysyviin ohjeisiin:
+**2. Lisää ohje** jokaisen botin pysyviin ohjeisiin:
 
 > Kun päivän uutiskirje on valmis, kutsu työkalua `publish_html_article`. Anna sille botin nimi, aihe, ytimekäs otsikko ja artikkeli siistinä HTML:nä. Älä kääri HTML:ää Markdown-koodilohkoon. Lisää `<head>`-osaan `<base target="_blank">` (tai linkkeihin `target="_blank"`), jotta lähdelinkit avautuvat uuteen välilehteen. Älä käytä `<script>`-tageja.
 
 ## Asetukset
 
-| Muuttuja | Missä | Oletus | Kuvaus |
-|:--|:--|:--|:--|
-| `NEWSLETTER_URL` | Julkaisija | `http://192.168.1.50:1024` | Koostion osoite lähiverkossa |
-| `DB_PATH` | Palvelin | `/app/data/newsletters.db` | Tietokannan sijainti kontissa |
-| `TZ` | Palvelin | `Europe/Helsinki` | Aikavyöhyke, jonka mukaan julkaisupäivä määräytyy |
+| Muuttuja | Oletus | Kuvaus |
+|:--|:--|:--|
+| `DB_PATH` | `/app/data/newsletters.db` | Tietokannan sijainti kontissa |
+| `TZ` | `Europe/Helsinki` | Aikavyöhyke, jonka mukaan julkaisupäivä määräytyy |
 
-Palvelimen muuttujat asetetaan tiedostossa `docker-compose.yml`. Logo on `static/logo.png`. Käynnistä sovellus muutosten jälkeen uudelleen komennolla `docker compose up -d --build`.
+Muuttujat asetetaan tiedostossa `docker-compose.yml`. Logo on `static/logo.png`. Käynnistä sovellus muutosten jälkeen uudelleen komennolla `docker compose up -d --build`.
 
 ## Rajapinta
 
 | Metodi | Polku | Kuvaus |
 |:--|:--|:--|
+| `POST` | `/bot/mcp` | MCP-palvelin boteille |
 | `POST` | `/api/articles` | Julkaisee artikkelin |
 | `GET` | `/` | Etusivu, uusin artikkeli ensin |
 | `GET` | `/article/{id}` | Artikkelin lukunäkymä |
@@ -163,10 +157,8 @@ docker compose logs -f
 
 ```text
 Koostio/
-├── server.py                    Verkkosivusto ja rajapinta
-├── mcp_publisher.py             MCP-palvelin boteille
-├── requirements.txt             Palvelimen riippuvuudet
-├── requirements-publisher.txt   Julkaisijan riippuvuudet
+├── server.py                    Verkkosivusto, rajapinta ja MCP-palvelin
+├── requirements.txt             Python-riippuvuudet
 ├── Dockerfile
 ├── docker-compose.yml
 ├── static/                      Logo
