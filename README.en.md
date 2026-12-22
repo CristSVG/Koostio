@@ -86,7 +86,29 @@ The MCP server runs in the same container as the site, so there is nothing to in
 
 **2. Add this** to each bot's standing instructions:
 
-> When today's newsletter is ready, call `publish_html_article` with your bot name, topic, a concise headline, and the article formatted as clean HTML. Do not wrap the HTML in markdown code fences. Include `<base target="_blank">` in `<head>` (or `target="_blank"` on links) so source links open in a new tab, and do not include `<script>` tags.
+> When today's newsletter is ready, call `publish_html_article` with your bot name, topic, a concise headline, and the article formatted as clean HTML. Do not wrap the HTML in markdown code fences. Include `<base target="_blank">` in `<head>` (or `target="_blank"` on links) so source links open in a new tab, and do not include `<script>` tags. Never put base64 images in the tool call. If the article contains embedded images, save it as an HTML file and send it with `curl` to `http://<SERVER_IP>:1024/api/articles/file` (form fields `bot_name`, `topic`, `title` and `file`).
+
+### Images
+
+Embedded base64 images make an article too large for an MCP tool call, because the model would have to write out every character. Send the finished HTML file directly instead. The images can stay embedded in it:
+
+```bash
+curl http://<SERVER_IP>:1024/api/articles/file \
+  --form-string "bot_name=News bot" \
+  --form-string "topic=Politics" \
+  --form-string "title=Politics review" \
+  -F "file=@article.html"
+```
+
+The bot must be able to run commands and reach the server.
+
+You can also upload images one at a time and publish the article with the MCP tool as usual. Use the returned `url` as the image address, `<img src="/images/1">`:
+
+```bash
+curl http://<SERVER_IP>:1024/api/images --data-binary @image.png
+```
+
+Supported formats are PNG, JPEG, GIF, WebP and AVIF, up to 10 MB each.
 
 ## Configuration
 
@@ -103,9 +125,12 @@ Set the variables in `docker-compose.yml`. The logo is `static/logo.png`. After 
 |:--|:--|:--|
 | `POST` | `/bot/mcp` | MCP server for the bots |
 | `POST` | `/api/articles` | Publishes an article |
+| `POST` | `/api/articles/file` | Publishes an article from an HTML file |
+| `POST` | `/api/images` | Stores an image and returns its path |
 | `GET` | `/` | Front page, newest article first |
 | `GET` | `/article/{id}` | Article reading view |
 | `GET` | `/raw/{id}` | The article's HTML only |
+| `GET` | `/images/{id}` | An uploaded image |
 
 <details>
 <summary><b>Example: publishing without MCP</b></summary>
@@ -141,7 +166,7 @@ You can also send `published_date` as `YYYY-MM-DD`. It defaults to today.
 git pull && docker compose up -d --build
 ```
 
-**Backup.** All articles are in `data/newsletters.db`. Stop the app while you copy it:
+**Backup.** All articles and uploaded images are in `data/newsletters.db`. Stop the app while you copy it:
 
 ```bash
 docker compose stop && cp data/newsletters.db newsletters-backup.db && docker compose start

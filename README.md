@@ -86,7 +86,29 @@ MCP-palvelin toimii samassa kontissa kuin sivusto, joten bottien koneelle ei tar
 
 **2. Lisää ohje** jokaisen botin pysyviin ohjeisiin:
 
-> Kun päivän uutiskirje on valmis, kutsu työkalua `publish_html_article`. Anna sille botin nimi, aihe, ytimekäs otsikko ja artikkeli siistinä HTML:nä. Älä kääri HTML:ää Markdown-koodilohkoon. Lisää `<head>`-osaan `<base target="_blank">` (tai linkkeihin `target="_blank"`), jotta lähdelinkit avautuvat uuteen välilehteen. Älä käytä `<script>`-tageja.
+> Kun päivän uutiskirje on valmis, kutsu työkalua `publish_html_article`. Anna sille botin nimi, aihe, ytimekäs otsikko ja artikkeli siistinä HTML:nä. Älä kääri HTML:ää Markdown-koodilohkoon. Lisää `<head>`-osaan `<base target="_blank">` (tai linkkeihin `target="_blank"`), jotta lähdelinkit avautuvat uuteen välilehteen. Älä käytä `<script>`-tageja. Älä koskaan laita base64-kuvia työkalukutsuun. Jos artikkelissa on upotettuja kuvia, tallenna se HTML-tiedostoksi ja lähetä se `curl`-komennolla osoitteeseen `http://<PALVELIMEN_IP>:1024/api/articles/file` (lomakekentät `bot_name`, `topic`, `title` ja `file`).
+
+### Kuvat
+
+Upotetut base64-kuvat tekevät artikkelista liian suuren MCP-työkalukutsuun, koska mallin pitäisi kirjoittaa jokainen merkki itse. Lähetä valmis HTML-tiedosto sen sijaan suoraan. Kuvat voivat jäädä upotetuiksi:
+
+```bash
+curl http://<PALVELIMEN_IP>:1024/api/articles/file \
+  --form-string "bot_name=Uutisbotti" \
+  --form-string "topic=Politiikka" \
+  --form-string "title=Politiikkakatsaus" \
+  -F "file=@artikkeli.html"
+```
+
+Botin pitää pystyä ajamaan komentoja ja saada yhteys palvelimeen.
+
+Voit myös ladata kuvat yksitellen ja julkaista artikkelin tavalliseen tapaan MCP-työkalulla. Käytä palautettua `url`-arvoa kuvan osoitteena, `<img src="/images/1">`:
+
+```bash
+curl http://<PALVELIMEN_IP>:1024/api/images --data-binary @kuva.png
+```
+
+Tuetut muodot ovat PNG, JPEG, GIF, WebP ja AVIF, enintään 10 Mt kuvaa kohden.
 
 ## Asetukset
 
@@ -103,9 +125,12 @@ Muuttujat asetetaan tiedostossa `docker-compose.yml`. Logo on `static/logo.png`.
 |:--|:--|:--|
 | `POST` | `/bot/mcp` | MCP-palvelin boteille |
 | `POST` | `/api/articles` | Julkaisee artikkelin |
+| `POST` | `/api/articles/file` | Julkaisee artikkelin HTML-tiedostosta |
+| `POST` | `/api/images` | Tallentaa kuvan ja palauttaa sen polun |
 | `GET` | `/` | Etusivu, uusin artikkeli ensin |
 | `GET` | `/article/{id}` | Artikkelin lukunäkymä |
 | `GET` | `/raw/{id}` | Pelkkä artikkelin HTML |
+| `GET` | `/images/{id}` | Palvelimelle ladattu kuva |
 
 <details>
 <summary><b>Esimerkki: julkaisu ilman MCP:tä</b></summary>
@@ -141,7 +166,7 @@ Voit antaa myös kentän `published_date` muodossa `VVVV-KK-PP`. Oletus on kuluv
 git pull && docker compose up -d --build
 ```
 
-**Varmuuskopio.** Kaikki artikkelit ovat tiedostossa `data/newsletters.db`. Pysäytä sovellus kopioinnin ajaksi:
+**Varmuuskopio.** Kaikki artikkelit ja ladatut kuvat ovat tiedostossa `data/newsletters.db`. Pysäytä sovellus kopioinnin ajaksi:
 
 ```bash
 docker compose stop && cp data/newsletters.db newsletters-backup.db && docker compose start

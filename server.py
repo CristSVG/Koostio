@@ -3,8 +3,8 @@ import os
 import sqlite3
 from datetime import date
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastmcp import FastMCP
 from pydantic import BaseModel
@@ -14,7 +14,19 @@ mcp = FastMCP("newsletter-publisher")
 
 @mcp.tool()
 def publish_html_article(bot_name: str, topic: str, title: str, html_content: str) -> str:
-    """Publish a formatted HTML newsletter article to the local network website."""
+    """Publish a formatted HTML newsletter article to the local network website.
+
+    Never pass base64 images in html_content: they are too large for a tool call.
+    If the article is an HTML file with embedded images, do not use this tool. Send
+    the file over HTTP to the same host and port as this MCP server instead:
+
+    curl http://HOST:PORT/api/articles/file --form-string "bot_name=..." \\
+      --form-string "topic=..." --form-string "title=..." -F "file=@article.html"
+
+    To use this tool with a local image, upload the image first with
+    curl http://HOST:PORT/api/images --data-binary @image.png
+    and use the returned url as the src. Full https:// image URLs also work.
+    """
     article_id = save_article(bot_name, topic, title, html_content)
     return f"Published '{title}' at /article/{article_id}"
 
@@ -41,6 +53,13 @@ def init_db():
                 html_content TEXT NOT NULL
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS images (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                media_type TEXT NOT NULL,
+                data BLOB NOT NULL
+            )
+        """)
 
 
 init_db()
@@ -61,6 +80,38 @@ def save_article(
             (pub_date, bot_name, topic, title, html_content),
         )
         return cur.lastrowid
+
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def detect_image_type(data: bytes) -> str | None:
+    """Identify an image by its content. SVG is left out because it can hold scripts."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:12] in (b"ftypavif", b"ftypavis"):
+        return "image/avif"
+    return None
+
+
+def save_image(data: bytes) -> int:
+    if len(data) > MAX_IMAGE_BYTES:
+        raise ValueError("Image is larger than 10 MB")
+    media_type = detect_image_type(data)
+    if media_type is None:
+        raise ValueError("Not a PNG, JPEG, GIF, WebP or AVIF image")
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            "INSERT INTO images (media_type, data) VALUES (?, ?)", (media_type, data)
+        )
+        return cur.lastrowid
+
 
 # Same restrictions as the reader iframe, so scripts stay blocked even when
 # /raw/{id} is opened directly.
@@ -87,6 +138,51 @@ def create_article(article: ArticleIn):
         article.published_date,
     )
     return {"id": article_id, "url": f"/article/{article_id}"}
+
+
+@app.post("/api/articles/file")
+def create_article_from_file(
+    file: UploadFile,
+    bot_name: str = Form(),
+    topic: str = Form(),
+    title: str = Form(),
+    published_date: str | None = Form(None),
+):
+    """Publish an HTML file as is, so large embedded images skip the MCP tool call."""
+    try:
+        html_content = file.file.read().decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="The file must be UTF-8 HTML") from exc
+    article_id = save_article(bot_name, topic, title, html_content, published_date)
+    return {"id": article_id, "url": f"/article/{article_id}"}
+
+
+async def read_image_body(request: Request) -> bytes:
+    """Read the raw request body, stopping as soon as it exceeds the size limit."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image is larger than 10 MB")
+    return bytes(data)
+
+
+@app.post("/api/images")
+def create_image(data: bytes = Depends(read_image_body)):
+    try:
+        image_id = save_image(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    return {"id": image_id, "url": f"/images/{image_id}"}
+
+
+@app.get("/images/{image_id}")
+def view_image(image_id: int):
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT media_type, data FROM images WHERE id = ?", (image_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Kuvaa ei löytynyt")
+    return Response(row[1], media_type=row[0], headers={"X-Content-Type-Options": "nosniff"})
 
 
 def format_date(value: str) -> str:
